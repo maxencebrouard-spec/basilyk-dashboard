@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Analyse concurrentielle – Dashboard Basilyk</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-chart-matrix@2.0.1/dist/chartjs-chart-matrix.min.js"></script>
+  <style>
+    :root {{ --pad: 18px; }}
+    html, body {{ height: 100%; }}
+    body {{ margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; color:#111; background:#fff; }}
+    .wrap {{ max-width: 1400px; margin: 0 auto; padding: var(--pad); }}
+    h1 {{ font-size: 22px; margin: 0 0 6px; }}
+    p  {{ margin: 0 0 14px; color:#444; }}
+    .tabs {{ display: flex; gap: 8px; margin: 10px 0 16px; flex-wrap: wrap; }}
+    .tabs button {{ padding: 8px 12px; border:1px solid #ddd; border-radius: 10px; background:#fff; cursor:pointer; }}
+    .grid {{ display: grid; grid-template-columns: 1fr 320px; gap: 16px; align-items: start; }}
+    .panel {{ border: 1px solid #eee; border-radius: 12px; padding: 12px; background:#fafafa; }}
+    .panel h2 {{ font-size: 14px; margin: 0 0 8px; color:#333; }}
+    .checks {{ display: grid; grid-template-columns: 1fr; gap: 6px; max-height: 380px; overflow: auto; }}
+    canvas {{ width: 100%; height: 68vh; background:#fff; }}
+    .controls {{ display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }}
+    select, button {{ padding: 8px 10px; border-radius: 10px; border:1px solid #ddd; background:#fff; cursor:pointer; }}
+    .legend-box {{ display:grid; grid-template-rows:auto 1fr auto; width: 30px; height: 240px; border:1px solid #eee; border-radius:8px; padding:4px; gap:4px; }}
+    .legend-scale {{ width:20px; height:100%; margin:0 auto; background: linear-gradient(to top, #d73027, #fee08b 50%, #1a9850); border-radius:4px; border:1px solid rgba(0,0,0,.08); }}
+    @media (max-width: 1000px){{ .grid {{ grid-template-columns: 1fr; }} canvas {{ height: 58vh; }} }}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Analyse concurrentielle – Radar & Heatmap</h1>
+    <p>Compare visuellement vos concurrents sur chaque critère (échelle 0 → 3). Basilyk peut être mis en avant. Exporte en PNG d’un clic.</p>
+
+    <div class="tabs">
+      <button id="tabRadar">Radar</button>
+      <button id="tabHeat">Heatmap</button>
+      <button id="download">Exporter PNG</button>
+      <label>Ordre colonnes (heatmap) :
+        <select id="colOrder">
+          <option value="original">Original</option>
+          <option value="avgDesc">Score moyen décroissant</option>
+          <option value="avgAsc">Score moyen croissant</option>
+        </select>
+      </label>
+      <button id="hlB">Mettre en avant “BASILYK”</button>
+      <button id="resetHL">Réinitialiser</button>
+    </div>
+
+    <div class="grid">
+      <div>
+        <canvas id="chart"></canvas>
+      </div>
+      <aside class="panel">
+        <h2>Concurrents affichés (Radar)</h2>
+        <div class="checks" id="checks"></div>
+        <div class="controls">
+          <button id="all">Tout sélectionner</button>
+          <button id="none">Tout masquer</button>
+          <button id="preset">Focus BASILYK + 3 top</button>
+        </div>
+        <h2>Légende heatmap</h2>
+        <div class="legend-box" aria-label="Légende des couleurs">
+          <span style="font-size:12px;color:#666">Faible</span>
+          <div class="legend-scale" title="0 → 3"></div>
+          <span style="font-size:12px;color:#666">Fort</span>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const PAYLOAD = {"criteria": ["0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0"], "competitors": ["Unnamed: 1", "Unnamed: 2", "Unnamed: 3", "Unnamed: 4", "Unnamed: 5", "Unnamed: 6", "Unnamed: 7", "Unnamed: 8", "Unnamed: 9", "Unnamed: 10", "Unnamed: 11", "Unnamed: 12", "Unnamed: 13", "Unnamed: 14", "Unnamed: 15"], "values": {"Unnamed: 1": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "Unnamed: 2": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "Unnamed: 3": [0.0, 3.0, 3.0, 3.0, 3.0, 1.75, 3.0, 2.0, 1.0, 1.0, 2.25, 2.0, 2.0, 3.0, 2.0, 1.5, 2.0, 2.0, 2.0, 0.0, 2.25, 2.0, 1.0, 3.0, 3.0, 2.25, 2.0, 2.0, 2.0, 3.0, 2.5], "Unnamed: 4": [0.0, 2.67, 3.0, 3.0, 2.0, 2.0, 2.0, 1.0, 3.0, 2.0, 2.0, 2.0, 1.0, 3.0, 2.0, 1.75, 2.0, 3.0, 2.0, 0.0, 2.5, 3.0, 2.0, 2.0, 3.0, 2.75, 3.0, 3.0, 3.0, 2.0, 0.75], "Unnamed: 5": [0.0, 0.0, 0.0, 0.0, 0.0, 3.0, 3.0, 3.0, 3.0, 3.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.75, 2.0, 3.0, 3.0, 3.0, 2.25, 2.0, 2.0, 3.0, 2.0, 2.5, 2.0, 3.0, 2.0, 3.0, 2.25], "Unnamed: 6": [0.0, 2.0, 0.0, 3.0, 3.0, 2.5, 2.0, 2.0, 3.0, 3.0, 1.25, 2.0, 1.0, 1.0, 1.0, 1.5, 1.0, 2.0, 2.0, 1.0, 2.25, 3.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0, 3.0, 2.0], "Unnamed: 7": [0.0, 0.0, 0.0, 0.0, 0.0, 1.5, 1.0, 2.0, 1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 1.25, 1.0, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 3.0, 2.0, 1.0, 2.0, 1.25], "Unnamed: 8": [0.0, 3.0, 3.0, 3.0, 3.0, 1.5, 3.0, 1.0, 1.0, 1.0, 2.0, 3.0, 1.0, 2.0, 2.0, 1.5, 2.0, 2.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 1.75, 2.0, 2.0, 1.0, 2.0, 0.5], "Unnamed: 9": [0.0, 3.0, 3.0, 3.0, 3.0, 2.0, 3.0, 1.0, 2.0, 2.0, 2.5, 3.0, 2.0, 3.0, 2.0, 2.25, 2.0, 3.0, 3.0, 1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.25, 2.0, 3.0, 2.0, 2.0, 0.75], "Unnamed: 10": [0.0, 2.0, 2.0, 2.0, 2.0, 0.5, 0.0, 0.0, 2.0, 0.0, 0.75, 1.0, 0.0, 1.0, 1.0, 1.75, 2.0, 3.0, 1.0, 1.0, 2.0, 0.0, 2.0, 3.0, 3.0, 2.75, 3.0, 3.0, 3.0, 2.0, 0.25], "Unnamed: 11": [0.0, 2.0, 0.0, 3.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.75, 2.0, 1.0, 1.0, 3.0, 1.25, 1.0, 2.0, 1.0, 1.0, 0.75], "Unnamed: 12": [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 1.25, 2.0, 1.0, 1.0, 1.0, 1.5, 2.0, 1.0, 1.0, 2.0, 1.5], "Unnamed: 13": [0.0, 0.0, 0.0, 0.0, 0.0, 1.25, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.5, 1.0, 2.0, 2.0, 1.0, 1.5, 1.0, 1.0, 2.0, 2.0, 2.25, 3.0, 2.0, 2.0, 2.0, 0.75], "Unnamed: 14": [0.0, 0.0, 0.0, 0.0, 0.0, 2.25, 2.0, 2.0, 2.0, 3.0, 2.25, 3.0, 2.0, 2.0, 2.0, 1.75, 2.0, 2.0, 2.0, 1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.25, 2.0, 3.0, 2.0, 2.0, 1.25], "Unnamed: 15": [0.0, 0.0, 0.0, 0.0, 0.0, 3.0, 3.0, 3.0, 3.0, 3.0, 1.75, 3.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.25, 2.0, 3.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0, 3.0, 1.5]}};
+
+    const palette = [
+      "#ff6384","#36a2eb","#ff9f40","#4bc0c0","#9966ff",
+      "#ffcd56","#2ecc71","#e74c3c","#8e44ad","#16a085",
+      "#d35400","#3498db","#7f8c8d"
+    ];
+    function hexToRgba(hex, a=1){{
+      const m = hex.replace("#","");
+      const b = parseInt(m.length===3 ? m.split("").map(c=>c+c).join("") : m, 16);
+      const r=(b>>16)&255, g=(b>>8)&255, bl=b&255;
+      return `rgba(${r},${g},${bl},${a})`;
+    }}
+
+    const criteria = PAYLOAD.criteria;
+    let competitors = [...PAYLOAD.competitors];
+    const values = PAYLOAD.values;
+
+    const ctx = document.getElementById("chart").getContext("2d");
+    let mode = "radar";
+    let highlighted = null;
+
+    function compToDataset(name, idx){{
+      const color = palette[idx % palette.length];
+      return {{
+        label: name,
+        data: values[name],
+        borderColor: color,
+        backgroundColor: hexToRgba(color, 0.18),
+        pointBackgroundColor: color,
+        pointBorderColor: "#fff",
+        borderWidth: 2,
+        pointRadius: 2,
+        pointHoverRadius: 4,
+        tension: 0.1
+      }};
+    }}
+
+    const defaultNames = [competitors[0], competitors[1] || null, competitors[2] || null, competitors[3] || null].filter(Boolean);
+    let chart = new Chart(ctx, {{
+      type: "radar",
+      data: {{ labels: criteria, datasets: defaultNames.map((n,i)=>compToDataset(n,i)) }},
+      options: {{
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {{
+          r: {{ beginAtZero: true, min: 0, max: 3, ticks:{{ stepSize: 1 }}, grid:{{ circular: true }}, pointLabels: {{ font: {{ size: 12 }} }} }}
+        }},
+        plugins: {{
+          legend: {{ position: "top" }},
+          tooltip: {{ callbacks: {{ label: (c)=> `${{c.dataset.label}}: ${{c.formattedValue}} / 3` }} }}
+        }}
+      }}
+    }});
+
+    // Checkboxes
+    const checks = document.getElementById("checks");
+    function rebuildChecks(){{
+      checks.innerHTML = "";
+      competitors.forEach((name, idx) => {{
+        const id = "ck_" + idx;
+        const wrap = document.createElement("label");
+        wrap.style.display = "flex";
+        wrap.style.alignItems = "center";
+        wrap.style.gap = "8px";
+        const checked = defaultNames.includes(name);
+        wrap.innerHTML = `<input type="checkbox" id="${{id}}" ${{checked ? "checked" : ""}}/> <span>${{name}}</span>`;
+        checks.appendChild(wrap);
+        document.getElementById(id).addEventListener("change", (e) => {{
+          if (mode !== "radar") return;
+          const isChecked = e.target.checked;
+          if (isChecked) chart.data.datasets.push(compToDataset(name, idx));
+          else chart.data.datasets = chart.data.datasets.filter(d => d.label !== name);
+          chart.update();
+        }});
+      }});
+    }}
+    rebuildChecks();
+
+    // Heatmap helpers
+    function lerp(a,b,t){{ return a+(b-a)*t; }}
+    function lerpColor(c1,c2,t){{ return [Math.round(lerp(c1[0],c2[0],t)),Math.round(lerp(c1[1],c2[1],t)),Math.round(lerp(c1[2],c2[2],t))]; }}
+    function valueToColor(v, min=0, max=3){{
+      const t = Math.max(0, Math.min(1, (v-min)/(max-min)));
+      if (t < 0.5){{
+        const k = t/0.5;
+        const rgb = lerpColor([215,48,39],[254,224,139],k);
+        return `rgba(${{
+            '{'
+        }}rgb[0]${{
+            '}'
+        }},${{
+            '{'
+        }}rgb[1]${{
+            '}'
+        }},${{
+            '{'
+        }}rgb[2]${{
+            '}'
+        }},0.9)`;
+      }} else {{
+        const k = (t-0.5)/0.5;
+        const rgb = lerpColor([254,224,139],[26,152,80],k);
+        return `rgba(${{
+            '{'
+        }}rgb[0]${{
+            '}'
+        }},${{
+            '{'
+        }}rgb[1]${{
+            '}'
+        }},${{
+            '{'
+        }}rgb[2]${{
+            '}'
+        }},0.9)`;
+      }}
+    }}
+    function buildMatrixData(cols){{
+      const data=[];
+      criteria.forEach((crit,yIdx)=>{{
+        cols.forEach((comp,xIdx)=>{{
+          const v = (values[comp]||[])[yIdx] ?? 0;
+          data.push({{ x: comp, y: crit, v, width: 28, height: 28, backgroundColor: valueToColor(v), borderColor: 'rgba(0,0,0,.08)', borderWidth: 1 }});
+        }});
+      }});
+      return data;
+    }}
+    function averages(cols){{ return cols.map(c => (values[c]||[]).reduce((a,b)=>a+Number(b||0),0) / criteria.length); }}
+
+    document.getElementById("tabRadar").addEventListener("click", ()=>{{
+      mode = "radar";
+      chart.destroy();
+      chart = new Chart(ctx, {{
+        type: "radar",
+        data: {{ labels: criteria, datasets: defaultNames.map((n,i)=>compToDataset(n,i)) }},
+        options: {{
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {{ r: {{ beginAtZero: true, min: 0, max: 3, ticks:{{ stepSize: 1 }}, grid:{{ circular: true }}, pointLabels: {{ font: {{ size: 12 }} }} }} }},
+          plugins: {{ legend: {{ position: "top" }}, tooltip: {{ callbacks: {{ label: (c)=> `${{c.dataset.label}}: ${{c.formattedValue}} / 3` }} }} }}
+        }}
+      }});
+    }});
+
+    document.getElementById("tabHeat").addEventListener("click", ()=>{{
+      mode = "heat";
+      highlighted = null;
+      chart.destroy();
+      chart = new Chart(ctx, {{
+        type: "matrix",
+        data: {{ datasets: [{{ label: "Matrice des scores", data: buildMatrixData(competitors) }}] }},
+        options: {{
+          responsive: true,
+          maintainAspectRatio: false,
+          parsing: false,
+          scales: {{
+            x: {{ type: 'category', labels: competitors, offset: true, grid: {{ display: false }}, ticks: {{ maxRotation: 60, minRotation: 60 }} }},
+            y: {{ type: 'category', labels: criteria, offset: true, grid: {{ display: false }}, reverse: true }}
+          }},
+          plugins: {{
+            legend: {{ display: false }},
+            tooltip: {{ callbacks: {{ title: (items)=> items?.[0]?.raw?.y ?? '', label: (c)=> `${{c.raw.x}}: ${{c.raw.v}} / 3` }} }}
+          }}
+        }}
+      }});
+    }});
+
+    document.getElementById("colOrder").addEventListener("change", (e)=>{{
+      if (mode !== "heat") return;
+      const sel = e.target.value;
+      let cols = [...competitors];
+      if (sel !== "original"){{
+        const avgs = averages(cols);
+        const zipped = cols.map((c,i)=>({{c, v: avgs[i]}}));
+        zipped.sort((a,b)=> sel==="avgDesc" ? (b.v - a.v) : (a.v - b.v));
+        cols = zipped.map(z=>z.c);
+      }}
+      competitors = cols;
+      chart.options.scales.x.labels = competitors;
+      chart.data.datasets[0].data = buildMatrixData(competitors);
+      chart.update();
+    }});
+
+    document.getElementById("hlB").addEventListener("click", ()=>{{
+      if (mode !== "heat") return;
+      highlighted = "BASILYK";
+      chart.data.datasets[0].data = chart.data.datasets[0].data.map(pt => ({{ ...pt, borderColor: pt.x === highlighted ? 'rgba(0,0,0,.85)' : 'rgba(0,0,0,.08)', borderWidth: pt.x === highlighted ? 2 : 1 }}));
+      chart.update();
+    }});
+    document.getElementById("resetHL").addEventListener("click", ()=>{{
+      if (mode !== "heat") return;
+      highlighted = null;
+      chart.data.datasets[0].data = chart.data.datasets[0].data.map(pt => ({{ ...pt, borderColor: 'rgba(0,0,0,.08)', borderWidth: 1 }}));
+      chart.update();
+    }});
+
+    document.getElementById("download").addEventListener("click", ()=>{{
+      const link = document.createElement("a");
+      link.download = (mode === "radar" ? "radar" : "heatmap") + "_concurrence.png";
+      link.href = document.getElementById("chart").toDataURL("image/png");
+      link.click();
+    }});
+
+    document.getElementById("all").addEventListener("click", ()=>{{
+      if (mode !== "radar") return;
+      chart.data.datasets = competitors.map((n,i)=>compToDataset(n,i));
+      document.querySelectorAll("#checks input[type=checkbox]").forEach(ck => ck.checked = true);
+      chart.update();
+    }});
+    document.getElementById("none").addEventListener("click", ()=>{{
+      if (mode !== "radar") return;
+      chart.data.datasets = [];
+      document.querySelectorAll("#checks input[type=checkbox]").forEach(ck => ck.checked = false);
+      chart.update();
+    }});
+    document.getElementById("preset").addEventListener("click", ()=>{{
+      if (mode !== "radar") return;
+      const avgs = competitors.map(n => (values[n]||[]).reduce((a,b)=>a+Number(b||0),0) / criteria.length)
+                             .map((v,i)=>({{name: competitors[i], v}}))
+                             .sort((a,b)=> b.v - a.v);
+      const top = avgs.filter(x => x.name !== "BASILYK").slice(0,3).map(x=>x.name);
+      const preset = ["BASILYK", ...top];
+      chart.data.datasets = preset.map((n,i)=>compToDataset(n,i));
+      document.querySelectorAll("#checks input[type=checkbox]").forEach((ck,i)=>{{ ck.checked = preset.includes(competitors[i]); }});
+      chart.update();
+    }});
+  </script>
+</body>
+</html>
